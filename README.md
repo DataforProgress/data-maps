@@ -12,6 +12,11 @@ To deploy:
 $ yarn run deploy
 ```
 
+To embed a new sheet:
+
+Copy the link for the [map](https://dataforprogress.github.io/data-maps) and add to the url link ?sheeet-id=SHEETKEY
+Where the sheet key is the code after /d/ in the google sheet you want to reference.
+
 # Setting up the Google Sheet
 
 In order for this to work, you need to set up your Google Sheet in a particular way.
