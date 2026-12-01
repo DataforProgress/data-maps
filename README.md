@@ -27,7 +27,7 @@ The first tab should be a settings tab. The following columns are required:
 
 - `Issue`: This is a key that will be used to link content from the content tab, e.g. `avr`.
 - `Issue label`: The longform version of the issue or data set, e.g. `Automatic voter registration`.
-- `Dataset`: One of `State`, `House`, or `NY State House`
+- `Dataset`: One of `State`, `County`, `House`, or `NY State House`
 - `Tab`: The tab with the data on it.
 -
 
@@ -73,6 +73,40 @@ In order for a column label to show up as multiple words, use dashes: e.g. `inde
 
 The sheet can have an optional `content` column that will be displayed in the details pane. Markdown is supported.
 
+
+## Updating district maps for a new Congress
+
+Maps are loaded by name from `public/`, using the sheet's `Dataset` value (e.g. `house-119th` loads `public/house-119th.json`). A new Congress needs a new file, `public/house-<N>th.json`, and no code changes in `src/`.
+
+1. **Download the district shapefile** from [simplemaps](https://simplemaps.com/data/congress). Use the standard (unprojected) file, not the Albers projection one: the projection is applied in the frontend. Each feature needs a `GEOID` property, or a `fips` property in the same form (state FIPS + 2-digit district, e.g. `5301` for Washington's 1st).
+2. **Build the map** (needs Node 18+). For a county map, see [Adding a county map](#adding-a-county-map).
+
+   ```
+   $ node build-district-map.js path/to/districts.shp public/house-120th.json
+   ```
+
+   [build-district-map.js](build-district-map.js) does the following:
+   - Simplifies and converts the file to TopoJSON with [mapshaper](https://mapshaper.org/) (run through `npx`, with the layer named `features` as the app expects).
+   - Runs [process-topojson.js](process-topojson.js), which sets each geometry's numeric `id` (state FIPS + 2-digit district, which joins to the `Code` column in the sheet) plus `properties.Code` (e.g. `WA-01`) and `properties.District` (e.g. `Washington 01st`). At-large districts (`00` in the source) become `01`. DC's delegate seat keeps `98` (id `1198`).
+
+   To adjust the amount of simplification, edit the `-simplify` value in the script. Geometry is simplified to keep files small, so the maps are for display and are not suitable for precise geographic analysis.
+3. **Check the output.**
+   - Every geometry has a unique `id`, and the count matches the expected number of districts (435 plus DC).
+   - Compare against the previous Congress's file. Only states that redistricted should have changed shapes.
+   - Load the app locally (`yarn run dev`) with a test sheet whose `Dataset` is the new map name, and confirm every district colors in.
+4. Commit the new JSON file. Leave the older files in `public/` so existing sheets that reference them keep working.
+
+## Adding a county map
+
+`public/county.json` is the county map. A sheet uses it with `County` in the settings `Dataset` column, and its data tab uses the 5-digit county FIPS code as `Code` (e.g. King County, WA is `53033`; Alabama's counties start with `01`, and the leading zero is optional in the sheet).
+
+To rebuild it, download the cartographic boundary county shapefile from the [Census Bureau](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html) (e.g. `cb_2024_us_county_20m.zip` from `https://www2.census.gov/geo/tiger/GENZ2024/shp/`), unzip it, and run:
+
+```
+$ node build-district-map.js path/to/cb_2024_us_county_20m.shp public/county.json county
+```
+
+The `county` argument tells the script to keep the 50 states and DC (dropping Puerto Rico and other territories) and to set each feature's numeric `id` from `GEOID`. Features also get `properties.Code` (e.g. `53033`), `County` (e.g. `King County`) and `State` (e.g. `WA`). Use the 20m (1:20,000,000) file: it is already generalized, and the result is about 0.8 MB with 3,144 counties.
 
 ## Creating TopoJSON Files
 Visit [simplemaps](https://simplemaps.com/data/congress) to find the latest congressiona district shapefiles. 
