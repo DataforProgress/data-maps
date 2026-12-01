@@ -60,9 +60,8 @@ const build = (tab, options, attempts) => {
 };
 
 const updateClickInstructions = value => {
-  select(`.${prefix}click-instructions`).text(
-    `Click a ${value === "state" ? "state" : "district"} for details`
-  );
+  const unit = { state: "state", county: "county" }[value] || "district";
+  select(`.${prefix}click-instructions`).text(`Click a ${unit} for details`);
 };
 const addStateAndDistrictToggle = (container, dataset, selected) => {
   const toggleContainer = select(container).select(`.${prefix}toggle`);

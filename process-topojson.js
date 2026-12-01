@@ -126,29 +126,57 @@ const nth = (d) => {
   }
 };
 
-const recodeID = id => {
-  const stateCode = id.substr(0,2);
-  let districtID = id.substr(2);
-  districtID = districtID == "00" ? "01" : districtID
-  return [`${state_to_fips[stateCode]}${districtID}`, stateCode, districtID];
+// Usage: node process-topojson.js <input.topojson> <output.json> [district|county]
+// district (default): geometries need a GEOID property (state FIPS + 2-digit
+//   district), or a `fips` property in the same form (simplemaps).
+// county: geometries need a GEOID property (5-digit county FIPS), plus NAMELSAD
+//   and STUSPS as in the Census cartographic boundary county files.
+const [inputPath, outputPath, type = 'district'] = process.argv.slice(2);
+if (!inputPath || !outputPath || !['district', 'county'].includes(type)) {
+  console.error('Usage: node process-topojson.js <input.topojson> <output.json> [district|county]');
+  process.exit(1);
+}
+
+const rawGeoid = geo => String(geo.properties.GEOID || geo.properties.fips);
+
+const recodeGEOID = geoid => {
+  const stateFips = geoid.substr(0, 2);
+  let districtID = geoid.substr(2);
+  // at-large districts are coded 00; the sheets use 01
+  districtID = districtID == "00" ? "01" : districtID;
+  return [`${stateFips}${districtID}`, fips_to_state[stateFips], stateFips, districtID];
 };
 
-let house2020 = fs.readFileSync('/Users/erinthomas/dfp/data-maps/public/congress.json')
-house2020 = JSON.parse(house2020)
-console.log(house2020)
-let house2020Geos = house2020.objects.features.geometries.map(geo => {
+const processDistrict = geo => {
+  const [id, stateCode, stateFips, districtID] = recodeGEOID(rawGeoid(geo));
+  geo.id = Number(id);
+  geo.properties = {
+    id: stateCode + (districtID == "01" && rawGeoid(geo).substr(2) == "00" ? "00" : districtID),
+    fips: id,
+    Code: stateCode + "-" + districtID,
+    District: fips_to_state_full[stateFips] + " " + nth(districtID),
+  };
+  return geo;
+};
 
-  const [id, stateCode, districtID] = recodeID(geo.properties.id)
-  let isAtLarge = geo.properties["CD115FP"] === "00"
-  let cd = !isAtLarge ? geo.properties["CD115FP"] : "AL"
+// County ids are the numeric 5-digit FIPS (e.g. 01001 -> 1001), the same way the
+// app parses the sheet's Code column. Code keeps the zero-padded string.
+const processCounty = geo => {
+  const geoid = String(geo.properties.GEOID);
+  geo.id = Number(geoid);
+  geo.properties = {
+    fips: geoid,
+    Code: geoid,
+    County: geo.properties.NAMELSAD,
+    State: geo.properties.STUSPS,
+  };
+  return geo;
+};
 
-  geo.id = Number(id)
-  geo.properties["Code"] = stateCode + "-" + districtID
-  geo.properties["District"] = fips_to_state_full[state_to_fips[stateCode]] + " " + nth(districtID)
-  console.log(geo)
-  return geo
-})
-house2020.objects.features.geometries = house2020Geos
+const topo = JSON.parse(fs.readFileSync(inputPath));
+topo.objects.features.geometries = topo.objects.features.geometries.map(
+  type === 'county' ? processCounty : processDistrict
+);
 
-const data = JSON.stringify(house2020);
-fs.writeFileSync('house-119th.json', data);
+fs.writeFileSync(outputPath, JSON.stringify(topo));
+console.log(`Wrote ${topo.objects.features.geometries.length} ${type} features to ${outputPath}`);
